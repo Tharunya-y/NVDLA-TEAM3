@@ -383,6 +383,35 @@ wire [33:0] pdp2csb_resp_pd;
 wire pdp2csb_resp_valid;
 wire [1:0] pdp2glb_done_intr_pd;
 wire [32 +14:0] pdp2mcif_rd_req_pd;
+// ============================================================
+// UDMA unified read path wires
+// Merges CDMA data, CDMA weight, CDP RDMA, PDP RDMA
+// before sending one read stream into NOCIF client0.
+// ============================================================
+
+wire        udma2mcif_rd_req_valid;
+wire        udma2mcif_rd_req_ready;
+wire [46:0] udma2mcif_rd_req_pd;
+
+wire        mcif2udma_rd_rsp_valid;
+wire        mcif2udma_rd_rsp_ready;
+wire [64:0] mcif2udma_rd_rsp_pd;
+
+wire        udma2mcif_rd_cdt_lat_fifo_pop;
+
+// Dummy wires for old disabled NOCIF read clients
+wire        dummy_client1_rd_req_ready;
+wire        dummy_client2_rd_req_ready;
+wire        dummy_client3_rd_req_ready;
+
+wire        dummy_mcif2client1_rd_rsp_valid;
+wire        dummy_mcif2client2_rd_rsp_valid;
+wire        dummy_mcif2client3_rd_rsp_valid;
+
+wire [64:0] dummy_mcif2client1_rd_rsp_pd;
+wire [64:0] dummy_mcif2client2_rd_rsp_pd;
+wire [64:0] dummy_mcif2client3_rd_rsp_pd;
+//==============================================================
 wire pdp2mcif_rd_req_ready;
 wire pdp2mcif_rd_req_valid;
 wire [64 +(64/8/8):0] pdp2mcif_wr_req_pd;
@@ -587,7 +616,85 @@ wire dma_dr_sdp_b_lat_fifo_pop = sdp_b2mcif_rd_cdt_lat_fifo_pop;
 
 wire dma_sr_sdp_n_lat_fifo_pop = sdp_n2cvif_rd_cdt_lat_fifo_pop;
 wire dma_dr_sdp_n_lat_fifo_pop = sdp_n2mcif_rd_cdt_lat_fifo_pop;
+//////////////////////
+////////////////////////////////////////////////////////////////////////
+// UDMA RDMA integration
+//
+// Original NOCIF read clients:
+//   client0 = CDMA data
+//   client1 = CDMA weight
+//   client2 = CDP RDMA
+//   client3 = PDP RDMA
+//
+// New structure:
+//   CDMA data  ----\
+//   CDMA weight ----\
+//   CDP RDMA   ------> UDMA ---> NOCIF client0
+//   PDP RDMA   ----/
+//
+// SDP clients 4/5/6 remain unchanged.
+// PDP/CDP write paths remain unchanged.
+////////////////////////////////////////////////////////////////////////
 
+unified_read_dma_top #(
+  .FIFO_DEPTH(16)
+) u_unified_read_dma_top (
+  .clk                      (nvdla_core_clk),
+  .rstn                     (nvdla_core_rstn),
+
+  // CDMA data read request
+  .cdma_dat_req_vld         (cdma_dat2mcif_rd_req_valid),
+  .cdma_dat_req_rdy         (cdma_dat2mcif_rd_req_ready),
+  .cdma_dat_req_pd          (cdma_dat2mcif_rd_req_pd),
+
+  // CDMA weight read request
+  .cdma_wt_req_vld          (cdma_wt2mcif_rd_req_valid),
+  .cdma_wt_req_rdy          (cdma_wt2mcif_rd_req_ready),
+  .cdma_wt_req_pd           (cdma_wt2mcif_rd_req_pd),
+
+  // PDP RDMA read request
+  .pdp_rdma_req_vld         (pdp2mcif_rd_req_valid),
+  .pdp_rdma_req_rdy         (pdp2mcif_rd_req_ready),
+  .pdp_rdma_req_pd          (pdp2mcif_rd_req_pd),
+
+  // CDP RDMA read request
+  .cdp_rdma_req_vld         (cdp2mcif_rd_req_valid),
+  .cdp_rdma_req_rdy         (cdp2mcif_rd_req_ready),
+  .cdp_rdma_req_pd          (cdp2mcif_rd_req_pd),
+
+  // Unified request into NOCIF
+  .mcif_rd_req_vld          (udma2mcif_rd_req_valid),
+  .mcif_rd_req_rdy          (udma2mcif_rd_req_ready),
+  .mcif_rd_req_pd           (udma2mcif_rd_req_pd),
+
+  // Unified response from NOCIF
+  .mcif_rd_rsp_vld          (mcif2udma_rd_rsp_valid),
+  .mcif_rd_rsp_rdy          (mcif2udma_rd_rsp_ready),
+  .mcif_rd_rsp_pd           (mcif2udma_rd_rsp_pd),
+
+  // Unified NOCIF credit pop
+  .mcif_rd_cdt_lat_fifo_pop (udma2mcif_rd_cdt_lat_fifo_pop),
+
+  // Response back to CDMA data
+  .cdma_dat_rsp_vld         (mcif2cdma_dat_rd_rsp_valid),
+  .cdma_dat_rsp_rdy         (mcif2cdma_dat_rd_rsp_ready),
+  .cdma_dat_rsp_pd          (mcif2cdma_dat_rd_rsp_pd),
+
+  // Response back to CDMA weight
+  .cdma_wt_rsp_vld          (mcif2cdma_wt_rd_rsp_valid),
+  .cdma_wt_rsp_rdy          (mcif2cdma_wt_rd_rsp_ready),
+  .cdma_wt_rsp_pd           (mcif2cdma_wt_rd_rsp_pd),
+
+  // Response back to PDP
+  .pdp_rdma_rsp_vld         (mcif2pdp_rd_rsp_valid),
+  .pdp_rdma_rsp_rdy         (mcif2pdp_rd_rsp_ready),
+  .pdp_rdma_rsp_pd          (mcif2pdp_rd_rsp_pd),
+
+  // Response back to CDP
+  .cdp_rdma_rsp_vld         (mcif2cdp_rd_rsp_valid),
+  .cdp_rdma_rsp_rdy         (mcif2cdp_rd_rsp_ready),
+  .cdp_rdma_rsp_pd          (mcif2cdp_rd_rsp_pd)
+);
 //| eperl: generated_end (DO NOT EDIT ABOVE)
 // just for nv_small test, can be replaced by configurable design
 NV_NVDLA_NOCIF_dram u_NV_NVDLA_mcif (
@@ -633,46 +740,46 @@ NV_NVDLA_NOCIF_dram u_NV_NVDLA_mcif (
 //:}
 //:}
 //| eperl: generated_beg (DO NOT EDIT BELOW)
-
-,.client02mcif_rd_cdt_lat_fifo_pop (dma_dr_cdma_dat_lat_fifo_pop) //|<w
-,.client02mcif_rd_req_valid (cdma_dat2mcif_rd_req_valid) //|< w
-,.client02mcif_rd_req_ready (cdma_dat2mcif_rd_req_ready) //|> w
-,.client02mcif_rd_req_pd (cdma_dat2mcif_rd_req_pd ) //|< w
-,.client02mcif_lat_fifo_depth (8'd0 ) //|< w
-,.mcif2client0_rd_rsp_valid (mcif2cdma_dat_rd_rsp_valid) //|> w
-,.mcif2client0_rd_rsp_ready (mcif2cdma_dat_rd_rsp_ready) //|< w
-,.mcif2client0_rd_rsp_pd (mcif2cdma_dat_rd_rsp_pd ) //|> w
-,.client02mcif_rd_axid (4'd8 )
-
-,.client12mcif_rd_cdt_lat_fifo_pop (dma_dr_cdma_wt_lat_fifo_pop) //|<w
-,.client12mcif_rd_req_valid (cdma_wt2mcif_rd_req_valid) //|< w
-,.client12mcif_rd_req_ready (cdma_wt2mcif_rd_req_ready) //|> w
-,.client12mcif_rd_req_pd (cdma_wt2mcif_rd_req_pd ) //|< w
-,.client12mcif_lat_fifo_depth (8'd0 ) //|< w
-,.mcif2client1_rd_rsp_valid (mcif2cdma_wt_rd_rsp_valid) //|> w
-,.mcif2client1_rd_rsp_ready (mcif2cdma_wt_rd_rsp_ready) //|< w
-,.mcif2client1_rd_rsp_pd (mcif2cdma_wt_rd_rsp_pd ) //|> w
-,.client12mcif_rd_axid (4'd9 )
-
-,.client22mcif_rd_cdt_lat_fifo_pop (dma_dr_cdp_lat_fifo_pop) //|<w
-,.client22mcif_rd_req_valid (cdp2mcif_rd_req_valid) //|< w
-,.client22mcif_rd_req_ready (cdp2mcif_rd_req_ready) //|> w
-,.client22mcif_rd_req_pd (cdp2mcif_rd_req_pd ) //|< w
-,.client22mcif_lat_fifo_depth (8'd61 ) //|< w
-,.mcif2client2_rd_rsp_valid (mcif2cdp_rd_rsp_valid) //|> w
-,.mcif2client2_rd_rsp_ready (mcif2cdp_rd_rsp_ready) //|< w
-,.mcif2client2_rd_rsp_pd (mcif2cdp_rd_rsp_pd ) //|> w
-,.client22mcif_rd_axid (4'd3 )
-
-,.client32mcif_rd_cdt_lat_fifo_pop (dma_dr_pdp_lat_fifo_pop) //|<w
-,.client32mcif_rd_req_valid (pdp2mcif_rd_req_valid) //|< w
-,.client32mcif_rd_req_ready (pdp2mcif_rd_req_ready) //|> w
-,.client32mcif_rd_req_pd (pdp2mcif_rd_req_pd ) //|< w
-,.client32mcif_lat_fifo_depth (8'd61 ) //|< w
-,.mcif2client3_rd_rsp_valid (mcif2pdp_rd_rsp_valid) //|> w
-,.mcif2client3_rd_rsp_ready (mcif2pdp_rd_rsp_ready) //|< w
-,.mcif2client3_rd_rsp_pd (mcif2pdp_rd_rsp_pd ) //|> w
-,.client32mcif_rd_axid (4'd2 )
+/// changes made here---->>>
+,.client02mcif_rd_cdt_lat_fifo_pop (udma2mcif_rd_cdt_lat_fifo_pop)
+,.client02mcif_rd_req_valid        (udma2mcif_rd_req_valid)
+,.client02mcif_rd_req_ready        (udma2mcif_rd_req_ready)
+,.client02mcif_rd_req_pd           (udma2mcif_rd_req_pd)
+,.client02mcif_lat_fifo_depth      (8'd61)
+,.mcif2client0_rd_rsp_valid        (mcif2udma_rd_rsp_valid)
+,.mcif2client0_rd_rsp_ready        (mcif2udma_rd_rsp_ready)
+,.mcif2client0_rd_rsp_pd           (mcif2udma_rd_rsp_pd)
+,.client02mcif_rd_axid             (4'd8)
+/// changes made here---->>>
+,.client12mcif_rd_cdt_lat_fifo_pop (1'b0)
+,.client12mcif_rd_req_valid        (1'b0)
+,.client12mcif_rd_req_ready        (dummy_client1_rd_req_ready)
+,.client12mcif_rd_req_pd           (47'b0)
+,.client12mcif_lat_fifo_depth      (8'd0)
+,.mcif2client1_rd_rsp_valid        (dummy_mcif2client1_rd_rsp_valid)
+,.mcif2client1_rd_rsp_ready        (1'b1)
+,.mcif2client1_rd_rsp_pd           (dummy_mcif2client1_rd_rsp_pd)
+,.client12mcif_rd_axid             (4'd9)
+/// changes made here---->>>
+,.client22mcif_rd_cdt_lat_fifo_pop (1'b0)
+,.client22mcif_rd_req_valid        (1'b0)
+,.client22mcif_rd_req_ready        (dummy_client2_rd_req_ready)
+,.client22mcif_rd_req_pd           (47'b0)
+,.client22mcif_lat_fifo_depth      (8'd0)
+,.mcif2client2_rd_rsp_valid        (dummy_mcif2client2_rd_rsp_valid)
+,.mcif2client2_rd_rsp_ready        (1'b1)
+,.mcif2client2_rd_rsp_pd           (dummy_mcif2client2_rd_rsp_pd)
+,.client22mcif_rd_axid             (4'd3)
+/// changes made here---->>>
+,.client32mcif_rd_cdt_lat_fifo_pop (1'b0)
+,.client32mcif_rd_req_valid        (1'b0)
+,.client32mcif_rd_req_ready        (dummy_client3_rd_req_ready)
+,.client32mcif_rd_req_pd           (47'b0)
+,.client32mcif_lat_fifo_depth      (8'd0)
+,.mcif2client3_rd_rsp_valid        (dummy_mcif2client3_rd_rsp_valid)
+,.mcif2client3_rd_rsp_ready        (1'b1)
+,.mcif2client3_rd_rsp_pd           (dummy_mcif2client3_rd_rsp_pd)
+,.client32mcif_rd_axid             (4'd2)
 
 ,.client42mcif_rd_cdt_lat_fifo_pop (dma_dr_sdp_lat_fifo_pop) //|<w
 ,.client42mcif_rd_req_valid (sdp2mcif_rd_req_valid) //|< w

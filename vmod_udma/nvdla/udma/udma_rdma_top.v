@@ -76,6 +76,13 @@ module unified_read_dma_top #(
   input  logic         mcif_rd_rsp_vld,
   output logic         mcif_rd_rsp_rdy,
   input  logic [64:0]  mcif_rd_rsp_pd,
+// ============================================================
+  // Unified MCIF read credit pop
+  //
+  // This connects to NOCIF client0 rd_cdt_lat_fifo_pop after
+  // CDMA/PDP/CDP read clients are merged through UDMA.
+  // ============================================================
+  output logic         mcif_rd_cdt_lat_fifo_pop,
 
   // ============================================================
   // Response back to CDMA data
@@ -161,7 +168,7 @@ module unified_read_dma_top #(
   logic [1:0] front_tag;
 
   assign fifo_empty = (fifo_count == '0);
-  assign fifo_full  = (fifo_count == FIFO_DEPTH[COUNT_W-1:0]);
+    assign fifo_full  = (fifo_count == COUNT_W'(FIFO_DEPTH));
 
   assign front_tag  = tag_fifo[rd_ptr];
 
@@ -351,6 +358,7 @@ module unified_read_dma_top #(
 
   // Request handshake
   assign req_fire = mcif_rd_req_vld & mcif_rd_req_rdy;
+  
 
   // Ready back to original clients
   assign cdma_dat_req_rdy = grant_cdma_dat & ~fifo_full & mcif_rd_req_rdy;
@@ -379,6 +387,7 @@ module unified_read_dma_top #(
   end
 
   assign rsp_fire = mcif_rd_rsp_vld & mcif_rd_rsp_rdy;
+assign mcif_rd_cdt_lat_fifo_pop = rsp_fire;
 
   // Response valid only goes to the selected destination
   assign cdma_dat_rsp_vld = mcif_rd_rsp_vld & ~fifo_empty & (front_tag == TAG_CDMA_DAT);
